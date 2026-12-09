@@ -597,10 +597,17 @@
         const confettiPieces = [];
         const CONFETTI_COLORS = [0xff4d6d, 0xffbe0b, 0x06d6a0, 0x00bbf9, 0x9b5de5, 0xff70a6, 0xff7b00];
 
-        // Cấu hình Firebase & định tuyến nhiều phòng tiệc theo URL (?party=...)
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        // Dán firebaseConfig của bạn thay cho null khi host lên GitHub Pages:
-        const CUSTOM_EXTERNAL_FIREBASE_CONFIG = null;
+        // Cấu hình Firebase của bạn & định tuyến nhiều phòng tiệc theo URL (?party=...)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'birthday-4494e';
+        const CUSTOM_EXTERNAL_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyAFtxVG_zalhI0XUd8rJF4mO4WZCmemWw8",
+            authDomain: "birthday-4494e.firebaseapp.com",
+            projectId: "birthday-4494e",
+            storageBucket: "birthday-4494e.firebasestorage.app",
+            messagingSenderId: "900671511065",
+            appId: "1:900671511065:web:5cac74ed7465905cb1e888",
+            measurementId: "G-3N9L2MSGNG"
+        };
         const rawEnvConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : CUSTOM_EXTERNAL_FIREBASE_CONFIG;
         const firebaseConfig = rawEnvConfig
             ? (typeof rawEnvConfig === 'string' ? JSON.parse(rawEnvConfig) : rawEnvConfig)
