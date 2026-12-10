@@ -411,6 +411,7 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ============================================================================
@@ -623,6 +624,8 @@
             : null;
 
         let db = null;
+        let auth = null;
+        let currentUser = null;
         let cloudConnected = false;
         let currentPartyId = 'mac-dinh';
         let unsubscribeSettings = null;
@@ -1781,7 +1784,7 @@
         }
 
         // ============================================================================
-        // 9B. ĐA PHÒNG TIỆC (?party=...) & ĐỒNG BỘ FIRESTORE THEO TỪNG SINH NHẬT
+        // 9B. ĐA PHÒNG TIỆC (?party=...) & ĐỒNG BỘ FIRESTORE VỚI ANONYMOUS AUTH
         // ============================================================================
         function escapeHtml(str) {
             return String(str || '')
@@ -2089,31 +2092,52 @@
         function formatFirebaseError(err) {
             const code = (err && err.code) || '';
             const msg = (err && err.message) || '';
+            if (code === 'auth/unauthorized-domain') {
+                return {
+                    pill: '🔴 Thiếu Domain',
+                    detail: '🔴 Chưa thêm tên miền web vào Authorized domains (Authentication -> Settings)!'
+                };
+            }
+            if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+                return {
+                    pill: '🔴 Chưa bật Auth',
+                    detail: '🔴 Chưa bật Anonymous trong Authentication -> Sign-in method!'
+                };
+            }
             if (code.includes('permission-denied') || msg.includes('permissions')) {
-                return '🔴 Firestore chưa bật Rules — hãy dán Rule & bấm Publish!';
+                return {
+                    pill: '🔴 Lỗi Rules',
+                    detail: '🔴 Firestore từ chối quyền (kiểm tra lại tab Rules đã Publish chưa)!'
+                };
             }
             if (code.includes('not-found')) {
-                return '🔴 Chưa tạo Firestore Database trong Firebase Console!';
+                return {
+                    pill: '🔴 Chưa tạo DB',
+                    detail: '🔴 Chưa tạo Firestore Database trong Firebase Console!'
+                };
             }
-            return `🔴 Chưa kết nối được Cloud (${code || 'offline'}) — đang lưu tạm trên máy`;
+            return {
+                pill: '🔴 Lỗi Cloud',
+                detail: `🔴 Chưa kết nối được Cloud (${code || 'offline'}) — đang lưu tạm trên máy`
+            };
         }
 
-        function updateSyncStatusUI(state, labelText) {
+        function updateSyncStatusUI(state, labelText, pillOverride = null) {
             cloudConnected = state === 'online';
             const pill = document.getElementById('live-sync-pill');
             const sub = document.getElementById('cloud-sync-subtitle');
             if (pill) {
                 if (state === 'online') {
-                    pill.textContent = '🟢 Đã lưu Cloud';
+                    pill.textContent = pillOverride || '🟢 Đã lưu Cloud';
                     pill.className = 'px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-800 text-[10px] font-extrabold shrink-0';
                 } else if (state === 'connecting') {
-                    pill.textContent = '🟡 Đang kết nối...';
+                    pill.textContent = pillOverride || '🟡 Đang kết nối...';
                     pill.className = 'px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-800 text-[10px] font-extrabold shrink-0';
                 } else if (state === 'error') {
-                    pill.textContent = '🔴 Chưa bật Rules';
+                    pill.textContent = pillOverride || '🔴 Lỗi Cloud';
                     pill.className = 'px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-800 text-[10px] font-extrabold shrink-0';
                 } else {
-                    pill.textContent = '⚪ Cục bộ';
+                    pill.textContent = pillOverride || '⚪ Cục bộ';
                     pill.className = 'px-2 py-0.5 rounded-full bg-stone-500/15 border border-stone-400/40 text-stone-700 text-[10px] font-extrabold shrink-0';
                 }
             }
@@ -2131,6 +2155,10 @@
             if (!db) return;
 
             try {
+                if (!currentUser && auth) {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
                 const partyDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'birthday_parties', currentPartyId);
                 await setDoc(
                     partyDocRef,
@@ -2142,10 +2170,9 @@
                 );
                 updateSyncStatusUI('online', `🟢 Đã lưu lên Cloud cho phòng: ${currentPartyId}`);
             } catch (err) {
-                console.warn('Firestore write skipped:', err && err.code);
-                const reason = formatFirebaseError(err);
-                updateSyncStatusUI('error', reason);
-                showFloatingToastAt(new THREE.Vector3(0, 2.5, 0), '⚠️ Chưa lưu được lên Cloud (kiểm tra Rules)');
+                const info = formatFirebaseError(err);
+                updateSyncStatusUI('error', info.detail, info.pill);
+                showFloatingToastAt(new THREE.Vector3(0, 2.5, 0), `⚠️ ${info.pill}: chưa lưu được lên Cloud`);
             }
         }
 
@@ -2167,6 +2194,10 @@
             }
 
             try {
+                if (!currentUser && auth) {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
                 const wishesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'birthday_parties', currentPartyId, 'wishes');
                 await addDoc(wishesColRef, {
                     sender: wishData.sender,
@@ -2176,13 +2207,12 @@
                 });
                 updateSyncStatusUI('online', `🟢 Đã lưu lời chúc lên Cloud (${currentPartyId})`);
             } catch (err) {
-                console.warn('Firestore addWish skipped:', err && err.code);
                 guestWishes.unshift(localItem);
                 writeLocalPartyCache(currentPartyId);
                 renderGuestWishesList();
                 renderWishMarquee();
-                const reason = formatFirebaseError(err);
-                updateSyncStatusUI('error', reason);
+                const info = formatFirebaseError(err);
+                updateSyncStatusUI('error', info.detail, info.pill);
                 throw err;
             }
         }
@@ -2200,8 +2230,8 @@
                 const wishDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'birthday_parties', currentPartyId, 'wishes', wishId);
                 await deleteDoc(wishDocRef);
             } catch (err) {
-                console.warn('Firestore deleteWish skipped:', err && err.code);
-                updateSyncStatusUI('error', formatFirebaseError(err));
+                const info = formatFirebaseError(err);
+                updateSyncStatusUI('error', info.detail, info.pill);
             }
         }
 
@@ -2215,7 +2245,7 @@
                 unsubscribeWishes = null;
             }
 
-            if (!db) return;
+            if (!db || !currentUser) return;
 
             // 1. Lắng nghe thông tin phòng tiệc riêng biệt
             const partyDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'birthday_parties', partyId);
@@ -2235,8 +2265,8 @@
                     }
                 },
                 (err) => {
-                    console.warn('Firestore party listener:', err && err.code);
-                    updateSyncStatusUI('error', formatFirebaseError(err));
+                    const info = formatFirebaseError(err);
+                    updateSyncStatusUI('error', info.detail, info.pill);
                 }
             );
 
@@ -2265,8 +2295,8 @@
                     renderWishMarquee();
                 },
                 (err) => {
-                    console.warn('Firestore wishes listener:', err && err.code);
-                    updateSyncStatusUI('error', formatFirebaseError(err));
+                    const info = formatFirebaseError(err);
+                    updateSyncStatusUI('error', info.detail, info.pill);
                 }
             );
         }
@@ -2312,13 +2342,25 @@
             }
 
             try {
-                updateSyncStatusUI('connecting', '🟡 Đang kết nối máy chủ đồng bộ...');
+                updateSyncStatusUI('connecting', '🟡 Đang xác thực & kết nối máy chủ đồng bộ...');
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
-                subscribeToPartyCloudData(currentPartyId);
+                auth = getAuth(app);
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                        subscribeToPartyCloudData(currentPartyId);
+                    } else {
+                        signInAnonymously(auth).catch((err) => {
+                            const info = formatFirebaseError(err);
+                            updateSyncStatusUI('error', info.detail, info.pill);
+                        });
+                    }
+                });
             } catch (err) {
-                console.warn('Firebase init:', err && err.message);
-                updateSyncStatusUI('error', formatFirebaseError(err));
+                const info = formatFirebaseError(err);
+                updateSyncStatusUI('error', info.detail, info.pill);
             }
         }
 
@@ -2553,7 +2595,7 @@
                 } catch {
                     wishTextInput.value = '';
                     wishCharCount.textContent = '0/220 ký tự';
-                    showFloatingToastAt(new THREE.Vector3(0, 2.35, 0), '⚠️ Đã lưu tạm trên máy (kiểm tra Rules Cloud)');
+                    showFloatingToastAt(new THREE.Vector3(0, 2.35, 0), '⚠️ Đã lưu tạm trên máy (kiểm tra Auth/Domain)');
                 } finally {
                     submitBtn.disabled = false;
                 }
